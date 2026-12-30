@@ -1972,8 +1972,17 @@ static void goodix_set_gesture_work(struct work_struct *work)
 	target_gesture_type =
 		core_data->nonui_enabled ? 0 : core_data->gesture_type;
 
-	if (target_gesture_type == 0) {
+	/*
+	 * The reset raises an interrupt. Keep the handler from sending the
+	 * gesture command while the controller can't answer.
+	 */
+	if (atomic_read(&core_data->irq_enabled)) {
 		hw_ops->irq_enable(core_data, false);
+		synchronize_irq(core_data->irq);
+	}
+
+	if (target_gesture_type == 0) {
+		goodix_gesture_set_irq_wake(core_data, false);
 		hw_ops->gesture(core_data, 0);
 		goto exit;
 	}
@@ -1981,17 +1990,20 @@ static void goodix_set_gesture_work(struct work_struct *work)
 	res = hw_ops->reset(core_data, GOODIX_NORMAL_RESET_DELAY_MS);
 	if (res) {
 		ts_err("reset failed during gesture works");
-		goto exit;
+		goto enable_irq;
 	}
 
 	res = hw_ops->gesture(core_data, target_gesture_type);
-	if (res) {
+	if (res)
 		ts_err("failed enter gesture mode");
-		goto exit;
-	} else {
-		ts_err("enter gesture mode");
-	}
+	else
+		ts_info("enter gesture mode, type[0x%02X]",
+			target_gesture_type);
+
+enable_irq:
 	hw_ops->irq_enable(core_data, true);
+	/* Gestures may have been off when the screen turned off. */
+	goodix_gesture_set_irq_wake(core_data, true);
 
 exit:
 	pm_relax(core_data->bus->dev);

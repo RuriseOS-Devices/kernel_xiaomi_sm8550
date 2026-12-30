@@ -41,13 +41,11 @@
  * @gesture_type: valid gesture type, each bit represent one gesture type
  * @gesture_data: store latest gesture code get from irq event
  * @gesture_ts_cmd: gesture command data
- * @irq_wake: the touch interrupt is armed as a wakeup source
  */
 struct gesture_module {
 	atomic_t registered;
 	struct goodix_ts_core *ts_core;
 	struct goodix_ext_module module;
-	bool irq_wake;
 };
 
 static struct gesture_module *gsx_gesture; /*allocated in gesture init module*/
@@ -304,6 +302,16 @@ re_send_ges_cmd:
 	return EVT_CANCEL_IRQEVT;
 }
 
+/* Track the state so that enable and disable calls stay balanced. */
+void goodix_gesture_set_irq_wake(struct goodix_ts_core *cd, bool enable)
+{
+	if (cd->gesture_irq_wake == enable)
+		return;
+
+	if (!irq_set_irq_wake(cd->irq, enable))
+		cd->gesture_irq_wake = enable;
+}
+
 /**
  * gsx_gesture_before_suspend - execute gesture suspend routine
  * This functions is excuted to set ic into doze mode
@@ -317,7 +325,6 @@ static int gsx_gesture_before_suspend(struct goodix_ts_core *cd,
 {
 	int ret;
 	const struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
-	struct gesture_module *gsx = module->priv_data;
 
 	if (cd->gesture_type == 0)
 		return EVT_CONTINUE;
@@ -329,8 +336,7 @@ static int gsx_gesture_before_suspend(struct goodix_ts_core *cd,
 		ts_info("enter gesture mode, type[0x%02X]", cd->gesture_type);
 
 	hw_ops->irq_enable(cd, true);
-	if (!gsx->irq_wake && !enable_irq_wake(cd->irq))
-		gsx->irq_wake = true;
+	goodix_gesture_set_irq_wake(cd, true);
 
 	return EVT_CANCEL_SUSPEND;
 }
@@ -339,13 +345,9 @@ static int gsx_gesture_before_resume(struct goodix_ts_core *cd,
 	struct goodix_ext_module *module)
 {
 	const struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
-	struct gesture_module *gsx = module->priv_data;
 
 	/* Gestures may have been toggled while the screen was off. */
-	if (gsx->irq_wake) {
-		disable_irq_wake(cd->irq);
-		gsx->irq_wake = false;
-	}
+	goodix_gesture_set_irq_wake(cd, false);
 
 	if (cd->gesture_type == 0)
 		return EVT_CONTINUE;

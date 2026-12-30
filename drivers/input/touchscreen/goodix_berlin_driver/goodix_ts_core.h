@@ -557,6 +557,8 @@ struct goodix_ts_core {
 
 	struct workqueue_struct *gesture_wq;
 	struct delayed_work gesture_work;
+	/* the touch interrupt is armed as a wakeup source */
+	bool gesture_irq_wake;
 
 	bool nonui_enabled;
 	bool high_report_rate;
@@ -715,6 +717,7 @@ int goodix_do_fw_update(struct goodix_ic_config *ic_config, int mode);
 int goodix_get_ic_type(struct device_node *node, const struct of_device_id *goodix_dt_ids);
 int gesture_module_init(void);
 void gesture_module_exit(void);
+void goodix_gesture_set_irq_wake(struct goodix_ts_core *cd, bool enable);
 int inspect_module_init(void);
 void inspect_module_exit(void);
 int goodix_tools_init(void);
