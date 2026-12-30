@@ -355,18 +355,33 @@ int brl_resume(struct goodix_ts_core *cd)
 
 #define GOODIX_GESTURE_CMD_BA	0x12
 #define GOODIX_GESTURE_CMD		0xA6
+/* data[0] */
+#define GOODIX_GESTURE_DIS_DOUBLE_TAP	BIT(7)
+/* data[1] */
+#define GOODIX_GESTURE_DIS_SINGLE_TAP	BIT(4)
+#define GOODIX_GESTURE_DIS_FOD_PRESS	BIT(5)
 int brl_gesture(struct goodix_ts_core *cd, int gesture_type)
 {
 	struct goodix_ts_cmd cmd;
 	int ret = 0;
 
-	if (cd->bus->ic_type == IC_TYPE_BERLIN_A)
-		cmd.cmd = GOODIX_GESTURE_CMD_BA;
-	else
-		cmd.cmd = GOODIX_GESTURE_CMD;
 	cmd.len = 6;
-	cmd.data[0] = (gesture_type >> 0) & 0x01;
-	cmd.data[1] = (gesture_type >> 1) & 0x01;
+	if (cd->bus->ic_type == IC_TYPE_BERLIN_A) {
+		cmd.cmd = GOODIX_GESTURE_CMD_BA;
+		cmd.data[0] = (gesture_type >> 0) & 0x01;
+		cmd.data[1] = (gesture_type >> 1) & 0x01;
+	} else {
+		/* The firmware takes a disable mask: a set bit turns it off. */
+		cmd.cmd = GOODIX_GESTURE_CMD;
+		cmd.data[0] = 0xff;
+		cmd.data[1] = 0xff;
+		if (gesture_type & GESTURE_DOUBLE_TAP)
+			cmd.data[0] &= ~GOODIX_GESTURE_DIS_DOUBLE_TAP;
+		if (gesture_type & GESTURE_SINGLE_TAP)
+			cmd.data[1] &= ~GOODIX_GESTURE_DIS_SINGLE_TAP;
+		if (gesture_type & GESTURE_FOD_PRESS)
+			cmd.data[1] &= ~GOODIX_GESTURE_DIS_FOD_PRESS;
+	}
 
 	ret = cd->hw_ops->send_cmd(cd, &cmd);
 	if (ret)
